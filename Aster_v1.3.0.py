@@ -915,14 +915,10 @@ def draw_point_emitter_spikes(
         ) in enumerate(arm_specs):
             theta = base_angle + theta_offset
             arm_length = max(2.0, emitter_length * arm_length_scale)
-            # In Linear mode the user-selected length remains the full useful
-            # spike length. Draw a short extra section only for the terminal
+            # The user-selected length remains the full useful spike length in
+            # both modes. Draw a short extra section only for the terminal
             # fade, rather than consuming part of the length control.
-            rendered_arm_length = (
-                arm_length * 1.18
-                if progressive_linear_profile
-                else arm_length
-            )
+            rendered_arm_length = arm_length * 1.18
             end_x = int(round(cx + np.cos(theta) * rendered_arm_length))
             end_y = int(round(cy + np.sin(theta) * rendered_arm_length))
             xx, yy = connected_line_pixels(
@@ -943,53 +939,40 @@ def draw_point_emitter_spikes(
             normalized_distance = np.clip(
                 distances / max(arm_length, 1e-6), 0.0, None
             )
-            if progressive_linear_profile:
-                # A bright compact core plus a weak power-law diffraction
-                # tail. In linear output the tail stays below ordinary display
-                # levels and is progressively revealed by stronger LogD
-                # stretching instead of the complete arm brightening at once.
-                inner = 0.90 * np.exp(-normalized_distance / 0.21)
-                tail = 0.10 * np.power(
-                    1.0 + normalized_distance / 0.15, -1.28
-                )
-                # Hold the radial profile through the complete requested
-                # length, then taper across the additional 18 percent.
-                edge_taper = np.clip(
-                    (1.18 - normalized_distance) / 0.18, 0.0, 1.0
-                )
-                edge_taper = edge_taper * edge_taper * (
-                    3.0 - 2.0 * edge_taper
-                )
-                falloff = (inner + tail) * edge_taper
-                # Keep the section crossing the stellar core optically solid.
-                # Its size follows the detected star diameter, then blends
-                # smoothly into the progressive radial profile.
-                solid_radius = max(2.0, float(diameter) * 0.52)
-                solid_transition = max(2.0, float(diameter) * 0.38)
-                solid_mix = np.clip(
-                    1.0
-                    - (distances - solid_radius) / solid_transition,
-                    0.0,
-                    1.0,
-                )
-                solid_mix = solid_mix * solid_mix * (
-                    3.0 - 2.0 * solid_mix
-                )
-                falloff = falloff * (1.0 - solid_mix) + solid_mix
-            else:
-                # Original Aster profile, retained exactly for non-linear data.
-                falloff = np.exp(
-                    -distances / max(arm_length * 0.48, 1e-6)
-                )
-                falloff *= np.power(
-                    np.clip(
-                        1.0 - distances / max(arm_length, 1e-6),
-                        0.0,
-                        1.0,
-                    ),
-                    0.35,
-                )
-                solid_mix = None
+            # Use the same optical radial profile for linear and non-linear
+            # data: a bright compact inner spike followed by a weak
+            # power-law diffraction tail. Linear mode still differs only in
+            # its photometry, compositing and later inverse LogD conversion.
+            inner = 0.90 * np.exp(-normalized_distance / 0.21)
+            tail = 0.10 * np.power(
+                1.0 + normalized_distance / 0.15, -1.28
+            )
+            # Hold the radial profile through the complete requested length,
+            # then taper across the additional 18 percent.
+            edge_taper = np.clip(
+                (1.18 - normalized_distance) / 0.18, 0.0, 1.0
+            )
+            edge_taper = edge_taper * edge_taper * (
+                3.0 - 2.0 * edge_taper
+            )
+            falloff = (inner + tail) * edge_taper
+
+            # Keep the section crossing the stellar core optically solid in
+            # both input modes. A broad quintic transition avoids a visible
+            # hard cross on smaller stars while blending continuously into
+            # the mode-specific outer-spike falloff.
+            solid_radius = max(0.75, float(diameter) * 0.30)
+            solid_transition = max(5.0, float(diameter) * 1.20)
+            solid_mix = np.clip(
+                1.0
+                - (distances - solid_radius) / solid_transition,
+                0.0,
+                1.0,
+            )
+            solid_mix = solid_mix**3 * (
+                10.0 - 15.0 * solid_mix + 6.0 * solid_mix**2
+            )
+            falloff = falloff * (1.0 - solid_mix) + solid_mix
             falloff *= arm_intensity_scale
             spectral_mix = None
             spectral_rgb = None
